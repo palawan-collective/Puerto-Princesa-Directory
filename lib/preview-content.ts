@@ -9,6 +9,8 @@ const publishedGuide: Editorial = {
   status: 'published',
   category: 'Weekend guide',
   excerpt: 'Start with nature, find something good to eat and discover the city at your own pace.',
+  cover: '/api/media?id=site-assets&file=preview-beach.webp',
+  imageAlt: 'A sandy Palawan beach with boats resting on clear blue water',
   author: 'IslaVista editorial team',
   authorType: 'agent',
   businesses: 'BIZ-E549ECCC BIZ-A50816EB BIZ-79D60E23 BIZ-A77EB576 BIZ-E247651F BIZ-FF7C829E BIZ-9BC85E75',
