@@ -1,11 +1,11 @@
-import type {Metadata} from 'next';
+﻿import type {Metadata} from 'next';
 import {notFound} from 'next/navigation';
 import Directory,{type Section} from '../../../components/Directory';
 import {catalog} from '../../../lib/catalog';
 import {businessPath,str} from '../../../lib/model';
 import GuideDetail from '../../../components/GuideDetail';
 
-type Props={params:Promise<{destination:string;route?:string[]}>};
+export const revalidate = 60;\ntype Props={params:Promise<{destination:string;route?:string[]}>};
 const sections:Record<string,Section>={home:'Home',explore:'Explore',discover:'Discover',guides:'Guides',directory:'Directory',about:'About'};
 export async function generateMetadata({params}:Props):Promise<Metadata> {
   const {destination,route=[]}=await params;
