@@ -6,9 +6,15 @@ import {
   prepareMedia,removeManagedMedia,siteAssetId,withMediaWrite,writeManagedMedia,
 } from '../../../lib/media';
 import {approved,authorized,categoryInfo,inDestination,safeLink,str,type Media,type State} from '../../../lib/model';
-import {dataDirectory,load,mutate} from '../../../lib/store';
+import {dataDirectory,deleteMediaBlob,load,mutate,readMediaBlob,writeMediaBlob} from '../../../lib/store';
 
 export const runtime='nodejs';
+
+function mimeFor(filename:string) {
+  if (filename.endsWith('.mp4')) return 'video/mp4';
+  if (filename.endsWith('.webm')) return 'video/webm';
+  return 'image/webp';
+}
 
 function isReferenced(state:State,media:Media,publishedOnly=false) {
   const matches=(url?:string)=>!!url&&(url===media.url||url===media.thumbnail);
@@ -45,6 +51,8 @@ async function serve(request:Request,head=false) {
     try {
       return await mediaResponse(dataDirectory,id,file,{thumbnail,head},request.headers.get('range'));
     } catch {
+      const blob=await readMediaBlob(id,file,thumbnail);
+      if (blob) return new Response(new Uint8Array(blob.body),{status:200,headers:{'Content-Type':blob.contentType??mimeFor(file),'Cache-Control':'public, max-age=31536000'}});
       if (id===siteAssetId) return await bundledPreviewResponse(file,{thumbnail,head});
       throw Error('The media file is missing.');
     }
@@ -125,9 +133,11 @@ async function saveUploads(uploads:Upload[]) {
             created.push({id:businessId,filename:prepared.filename});
             await writeManagedMedia(dataDirectory,businessId,prepared).catch(async error=>{
               await removeManagedMedia(dataDirectory,businessId,prepared.filename).catch(()=>{});
+              await deleteMediaBlob(businessId,prepared.filename);
               created.pop();
               throw error;
             });
+            await writeMediaBlob(businessId,prepared.filename,prepared.bytes,prepared.preview,mimeFor(prepared.filename));
             const useCover=cover||!gallery.some(item=>item.cover);
             if (useCover) gallery.forEach(item=>item.cover=false);
             const {filename,url,kind,thumbnail}=prepared;
@@ -146,7 +156,9 @@ async function saveUploads(uploads:Upload[]) {
         }
       });
     } catch (error) {
-      await Promise.allSettled(created.map(item=>removeManagedMedia(dataDirectory,item.id,item.filename)));
+      await Promise.allSettled(created.map(async item=>{
+        try{await removeManagedMedia(dataDirectory,item.id,item.filename);}finally{await deleteMediaBlob(item.id,item.filename);}
+      }));
       throw error;
     }
     return {imported:imported.length,skipped,errors,media:imported};
@@ -272,8 +284,10 @@ export async function PATCH(request:Request) {
         try {
           await removeManagedMedia(dataDirectory,businessId,filename);
         } catch {
+          await deleteMediaBlob(businessId,filename);
           return Response.json({ok:true,warning:'The media was removed from the library. A local file could not be cleaned up.'});
         }
+        await deleteMediaBlob(businessId,filename);
       }
       return Response.json(outcome);
     });

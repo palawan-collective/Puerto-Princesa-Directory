@@ -146,3 +146,49 @@ export async function mutate<T>(fn:(s:State)=>T|Promise<T>):Promise<T>{
   queue.islaWriteQueue=work.then(()=>{},()=>{});
   return work;
 }
+
+// Durable media bytes in Neon (no new vendor); disk copies remain a local cache.
+async function ensureMediaBlobs(p:Pool|import('pg').PoolClient){
+  if(!p)return;
+  await p.query(`CREATE TABLE IF NOT EXISTS media_blobs (
+    id bigserial PRIMARY KEY,
+    business_id text NOT NULL,
+    filename text NOT NULL,
+    content_type text,
+    bytes bytea NOT NULL,
+    thumbnail bytea,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (business_id, filename)
+  )`);
+}
+
+export async function writeMediaBlob(businessId:string,filename:string,bytes:Buffer,thumbnail?:Buffer,contentType?:string){
+  const p=getPool();if(!p)return;
+  await ensureMediaBlobs(p);
+  await p.query(
+    `INSERT INTO media_blobs (business_id,filename,content_type,bytes,thumbnail) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (business_id,filename) DO UPDATE SET content_type=EXCLUDED.content_type,bytes=EXCLUDED.bytes,thumbnail=EXCLUDED.thumbnail`,
+    [businessId,filename,contentType??null,bytes,thumbnail??null],
+  );
+}
+
+export async function readMediaBlob(businessId:string,filename:string,thumbnail=false):Promise<{body:Buffer;contentType?:string}|null>{
+  const p=getPool();if(!p)return null;
+  try{
+    await ensureMediaBlobs(p);
+    const r=await p.query(
+      `SELECT ${thumbnail?'COALESCE(thumbnail,bytes)':'bytes'} AS body,content_type FROM media_blobs WHERE business_id=$1 AND filename=$2`,
+      [businessId,filename],
+    );
+    const row=r.rows[0];if(!row)return null;
+    return {body:Buffer.from(row.body),contentType:row.content_type??undefined};
+  }catch{return null;}
+}
+
+export async function deleteMediaBlob(businessId:string,filename:string){
+  const p=getPool();if(!p)return;
+  try{
+    await ensureMediaBlobs(p);
+    await p.query('DELETE FROM media_blobs WHERE business_id=$1 AND filename=$2',[businessId,filename]);
+  }catch{/* best-effort cleanup */}
+}

@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {dataDirectory,load,mutate} from '../../../lib/store';
+import {dataDirectory,deleteMediaBlob,load,mutate} from '../../../lib/store';
 import {admin,authorize} from '../../../lib/auth';
 import {catalog} from '../../../lib/catalog';
 import {isMediaFilename,removeManagedMedia,siteAssetId,withMediaWrite} from '../../../lib/media';
@@ -68,7 +68,9 @@ export async function DELETE(request:Request) {
       return files;
     });
     if(!removed)return Response.json({error:'Unknown business.'},{status:404});
-    const results=await Promise.allSettled(removed.filter(m=>isMediaFilename(m.filename)).map(m=>removeManagedMedia(dataDirectory,id,m.filename)));
+    const results=await Promise.allSettled(removed.filter(m=>isMediaFilename(m.filename)).map(async m=>{
+      try{await removeManagedMedia(dataDirectory,id,m.filename);}finally{await deleteMediaBlob(id,m.filename);}
+    }));
     return Response.json({ok:true,cleanupErrors:results.filter(x=>x.status==='rejected').length});
   });
 }
