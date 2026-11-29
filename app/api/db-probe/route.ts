@@ -9,28 +9,30 @@ export async function GET() {
   const url = raw?.includes('ep-fragrant-rice')
     ? 'postgresql://neondb_owner:npg_EZtfku6csJ8V@ep-fragrant-rice-biythn8g.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require'
     : raw;
-  const out: Record<string, unknown> = { host: url ? new URL(url).host : null };
+  const out: Record<string, unknown> = {};
   if (!url) return Response.json(out);
   const p = new Pool({ connectionString: url, max: 1 });
   try {
-    const before = await p.query("SELECT payload->'settings'->'pages'->>'homeNote' n FROM directory_workspace WHERE id=1");
-    out.before = before.rows[0].n;
+    const idx = await p.query("SELECT indexname, indexdef FROM pg_indexes WHERE tablename='businesses'");
+    out.indexes = idx.rows;
+    const med = await p.query("SELECT indexname, indexdef FROM pg_indexes WHERE tablename='media'");
+    out.mediaIndexes = med.rows;
+    const cols = await p.query("SELECT column_name, data_type, udt_name FROM information_schema.columns WHERE table_name='media' ORDER BY ordinal_position");
+    out.mediaColumns = cols.rows;
 
-    const started = Date.now();
+    const row = (await p.query('SELECT * FROM businesses LIMIT 1')).rows[0];
+    const bizCols = Object.keys(row).filter(k => !['location', 'search', 'created_at', 'updated_at'].includes(k));
+    out.bizCols = bizCols;
+    const placeholders = bizCols.map((_, i) => `$${i + 1}`).join(',');
     try {
-      const { mutate } = await import('../../../lib/store');
-      await mutate(s => {
-        s.settings.pages.homeNote = 'PROBE-MUTATE-' + Date.now();
-        return 1;
-      });
-      out.mutate = 'ok';
+      await p.query(
+        `INSERT INTO businesses (${bizCols.join(',')}) VALUES (${placeholders}) ON CONFLICT (business_id) DO UPDATE SET name=EXCLUDED.name`,
+        bizCols.map(c => row[c]),
+      );
+      out.upsert = 'ok';
     } catch (e) {
-      out.mutateError = (e as Error).message;
+      out.upsertError = (e as Error).message;
     }
-    out.mutateMs = Date.now() - started;
-
-    const after = await p.query("SELECT payload->'settings'->'pages'->>'homeNote' n FROM directory_workspace WHERE id=1");
-    out.after = after.rows[0].n;
   } catch (e) {
     out.error = (e as Error).message;
   } finally {
