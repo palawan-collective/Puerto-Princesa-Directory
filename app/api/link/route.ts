@@ -2,7 +2,7 @@ import {authorize} from '../../../lib/auth';
 import {extractLinkImages} from '../../../lib/link-import';
 import {isMediaId,downloadApprovedMedia,prepareMedia,withMediaWrite,writeManagedMedia} from '../../../lib/media';
 import {str,type Media} from '../../../lib/model';
-import {dataDirectory,load,mutate} from '../../../lib/store';
+import {dataDirectory,load,mutate,writeMediaBlob} from '../../../lib/store';
 
 export async function POST(request:Request) {
   const denied=await authorize(request);
@@ -52,6 +52,7 @@ export async function POST(request:Request) {
           const prepared=await prepareMedia(businessId,await downloadApprovedMedia(image.url));
           if (prepared.kind!=='image') continue;
           await writeManagedMedia(dataDirectory,businessId,prepared);
+          await writeMediaBlob(businessId,prepared.filename,prepared.bytes,prepared.preview,'image/webp');
           uploaded.push({id:businessId,filename:prepared.filename});
           const isCover=image.url===cover||(!cover&&!imported);
           if (isCover) s.media.filter(item=>item.business_id===businessId).forEach(item=>{item.cover=false;});
