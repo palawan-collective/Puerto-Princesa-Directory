@@ -163,13 +163,16 @@ async function ensureMediaBlobs(p:Pool|import('pg').PoolClient){
 }
 
 export async function writeMediaBlob(businessId:string,filename:string,bytes:Buffer,thumbnail?:Buffer,contentType?:string){
+  // Best-effort: bytes are already on disk; durable storage must never break an upload.
   const p=getPool();if(!p)return;
-  await ensureMediaBlobs(p);
-  await p.query(
-    `INSERT INTO media_blobs (business_id,filename,content_type,bytes,thumbnail) VALUES ($1,$2,$3,$4,$5)
-     ON CONFLICT (business_id,filename) DO UPDATE SET content_type=EXCLUDED.content_type,bytes=EXCLUDED.bytes,thumbnail=EXCLUDED.thumbnail`,
-    [businessId,filename,contentType??null,bytes,thumbnail??null],
-  );
+  try{
+    await ensureMediaBlobs(p);
+    await p.query(
+      `INSERT INTO media_blobs (business_id,filename,content_type,bytes,thumbnail) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (business_id,filename) DO UPDATE SET content_type=EXCLUDED.content_type,bytes=EXCLUDED.bytes,thumbnail=EXCLUDED.thumbnail`,
+      [businessId,filename,contentType??null,bytes,thumbnail??null],
+    );
+  }catch(e){console.error('writeMediaBlob failed (disk copy retained):',(e as Error).message);}
 }
 
 export async function readMediaBlob(businessId:string,filename:string,thumbnail=false):Promise<{body:Buffer;contentType?:string}|null>{
