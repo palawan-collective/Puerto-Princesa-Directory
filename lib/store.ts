@@ -8,6 +8,59 @@ function getPool(){if(!databaseUrl)return null;pool??=new Pool({connectionString
 
 const initial=():State=>withPreviewEditorial({businesses:seed as State['businesses'],media:[],candidates:[],settings:structuredClone(defaultSettings),audit:[],imports:[],analytics:[]});
 
+const mediaRow=(m:any):Media=>({business_id:m.business_id,filename:m.filename,url:m.url,source_url:m.source_url||'',license:m.license||'',attribution:m.attribution||'',permission_status:m.permission_status||'approved',cover:m.cover??true,alt:m.alt||m.image_alt||'',kind:m.kind||'image',thumbnail:m.thumbnail||undefined});
+
+const businessColumns=['business_id','name','category','subcategory','directory_category','destination','municipality','barangay','address','latitude','longitude','phone','email','website','facebook','instagram','whatsapp','description','opening_hours','amenities','services','editorial_status','operating_status','featured','source_url','source_id','license','confidence','verification_date','merqato_opportunity','has_online_booking','has_online_ordering','has_digital_payments','social_media_presence','website_available','mobile_responsive','image_permissions','photo_url','logo_url','extra'];
+
+function cleanBusinessValue(column:string,value:unknown){
+  if(value===undefined||value===null||value==='')return null;
+  if((column==='latitude'||column==='longitude'||column==='confidence')&&typeof value==='string'){
+    const n=Number(value);return Number.isFinite(n)?n:null;
+  }
+  if(column==='verification_date'&&typeof value==='string'){
+    const d=new Date(value);return Number.isNaN(d.getTime())?null:value;
+  }
+  if(column==='extra'&&typeof value==='object')return JSON.stringify(value);
+  return value;
+}
+
+async function syncBusinesses(c:import('pg').PoolClient,rows:Business[]){
+  const batchSize=100;
+  const updates=businessColumns.filter(column=>column!=='business_id').map(column=>`${column}=EXCLUDED.${column}`).join(',');
+  for(let i=0;i<rows.length;i+=batchSize){
+    const batch=rows.slice(i,i+batchSize);
+    const placeholders=batch.map((_,ri)=>`(${businessColumns.map((_,ci)=>`$${ri*businessColumns.length+ci+1}`).join(',')})`).join(',');
+    const values=batch.flatMap(row=>businessColumns.map(column=>cleanBusinessValue(column,(row as any)[column])));
+    try{
+      await c.query(`INSERT INTO businesses (${businessColumns.join(',')}) VALUES ${placeholders} ON CONFLICT (business_id) DO UPDATE SET ${updates}`,values);
+    }catch(batchError){
+      // Retry row by row so one malformed record cannot block the rest.
+      for(const row of batch){
+        try{
+          const single=row as any;
+          await c.query(
+            `INSERT INTO businesses (${businessColumns.join(',')}) VALUES (${businessColumns.map((_,ci)=>`$${ci+1}`).join(',')}) ON CONFLICT (business_id) DO UPDATE SET ${updates}`,
+            businessColumns.map(column=>cleanBusinessValue(column,single[column])),
+          );
+        }catch(rowError){console.error('Business sync skipped',(row as any).business_id,(rowError as Error).message);}
+      }
+      console.error('Business batch sync failed:',(batchError as Error).message);
+    }
+  }
+}
+
+async function syncMedia(c:import('pg').PoolClient,rows:Media[]){
+  for(const row of rows){
+    try{
+      await c.query(
+        `INSERT INTO media (business_id,filename,url,source_url,license,attribution,permission_status,cover) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT (business_id,filename) DO UPDATE SET url=EXCLUDED.url,source_url=EXCLUDED.source_url,license=EXCLUDED.license,attribution=EXCLUDED.attribution,permission_status=EXCLUDED.permission_status`,
+        [row.business_id,row.filename,row.url,row.source_url,row.license,row.attribution,row.permission_status,row.cover],
+      );
+    }catch(e){console.error('Media sync skipped',row.business_id,row.filename,(e as Error).message);}
+  }
+}
+
 async function loadFromDb():Promise<{businesses:Business[];media:Media[]}|null>{
   const p=getPool();if(!p)return null;
   try{
@@ -16,9 +69,7 @@ async function loadFromDb():Promise<{businesses:Business[];media:Media[]}|null>{
       p.query('SELECT * FROM media'),
     ]);
     // Map Neon media columns to app Media type
-    const media=mediaRes.rows.map((m:any)=>({
-      business_id:m.business_id,filename:m.filename,url:m.url,source_url:m.source_url||'',license:m.license||'',attribution:m.attribution||'',permission_status:m.permission_status||'approved',cover:m.cover??true,alt:m.alt||m.image_alt||'',kind:m.kind||'image',thumbnail:m.thumbnail||undefined,
-    }));
+    const media=mediaRes.rows.map(mediaRow);
     return {businesses:bizRes.rows as Business[],media};
   }catch(e){console.error('DB load failed:',e);return null;}
 }
@@ -53,10 +104,11 @@ export async function mutate<T>(fn:(s:State)=>T|Promise<T>):Promise<T>{
   const p=getPool();
   if(p){
     const c=await p.connect();
+    let s:State;
+    let result:T;
     try{
       await c.query('BEGIN');
       const r=await c.query('SELECT payload FROM directory_workspace WHERE id=1 FOR UPDATE');
-      let s:State;
       if(r.rows.length){
         s=hydrate(r.rows[0].payload);
       }else{
@@ -69,32 +121,19 @@ export async function mutate<T>(fn:(s:State)=>T|Promise<T>):Promise<T>{
         c.query('SELECT * FROM media'),
       ]);
       if(bizRes.rows.length) s.businesses=bizRes.rows as Business[];
-      if(mediaRes.rows.length) s.media=mediaRes.rows.map((m:any)=>({business_id:m.business_id,filename:m.filename,url:m.url,source_url:m.source_url||'',license:m.license||'',attribution:m.attribution||'',permission_status:m.permission_status||'approved',cover:m.cover??true,alt:m.alt||'',kind:m.kind||'image',thumbnail:m.thumbnail||undefined}));
-      const result=await fn(s);
+      if(mediaRes.rows.length) s.media=mediaRes.rows.map(mediaRow);
+      const beforeBiz=JSON.stringify(s.businesses),beforeMedia=JSON.stringify(s.media);
+      result=await fn(s);
       // Write settings/collections/guides/etc back to JSON blob
       await c.query('UPDATE directory_workspace SET payload=$1 WHERE id=1',[JSON.stringify(s)]);
-      // Sync businesses to Neon (batched upserts)
-      try{
-        const bizCols=['business_id','name','category','subcategory','directory_category','destination','municipality','barangay','address','latitude','longitude','phone','email','website','facebook','instagram','whatsapp','description','opening_hours','amenities','services','editorial_status','operating_status','featured','source_url','source_id','license','confidence','verification_date','merqato_opportunity','has_online_booking','has_online_ordering','has_digital_payments','social_media_presence','website_available','mobile_responsive','image_permissions','photo_url','logo_url','extra'];
-        const batchSize=100;
-        for(let i=0;i<s.businesses.length;i+=batchSize){
-          const batch=s.businesses.slice(i,i+batchSize);
-          const placeholders=batch.map((_,ri)=>`(${bizCols.map((_,ci)=>`$${ri*bizCols.length+ci+1}`).join(',')})`).join(',');
-          const updates=bizCols.filter(c=>c!=='business_id').map(c=>`${c}=EXCLUDED.${c}`).join(',');
-          const values=batch.flatMap(b=>bizCols.map(c=>(b as any)[c]??null));
-          await c.query(`INSERT INTO businesses (${bizCols.join(',')}) VALUES ${placeholders} ON CONFLICT (business_id) DO UPDATE SET ${updates}`,values);
-        }
-      }catch(e){console.error('Business sync failed:',e);}
-      // Sync media to Neon
-      try{
-        for(const m of s.media){
-          await c.query(`INSERT INTO media (business_id,filename,url,source_url,license,attribution,permission_status,cover) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,[m.business_id,m.filename,m.url,m.source_url,m.license,m.attribution,m.permission_status,m.cover]);
-        }
-      }catch(e){console.error('Media sync failed:',e);}
       await c.query('COMMIT');
-      return result;
-    }catch(e){await c.query('ROLLBACK');throw e;}
+      // Sync Neon tables only when they actually changed, and only after the
+      // editorial write is committed. A sync failure must never roll it back.
+      if(JSON.stringify(s.businesses)!==beforeBiz) await syncBusinesses(c,s.businesses);
+      if(JSON.stringify(s.media)!==beforeMedia) await syncMedia(c,s.media);
+    }catch(e){try{await c.query('ROLLBACK')}catch{}throw e;}
     finally{c.release();}
+    return result;
   }
   if(process.env.VERCEL)throw Error('Configure DATABASE_URL for persistent writes on Vercel');
   const work=(queue.islaWriteQueue||Promise.resolve()).then(async()=>{
