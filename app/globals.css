@@ -749,5 +749,7 @@ dialog::backdrop {background:#12241bd0}
 .guide-detail-body ul{margin:0 0 16px;padding-left:22px}
 .guide-detail-body li{margin:0 0 6px;line-height:1.6}
 .guide-detail-body .md-inline-image{max-width:100%;border-radius:10px;margin:8px 0}
+.guide-detail-body .md-link{color:var(--forest,#1f4d3a);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px}
+.guide-detail-body .md-link:hover{text-decoration-thickness:2px}
 .guide-detail-body .md-figure{margin:16px 0;border-radius:12px;overflow:hidden}
 .guide-detail-body .md-figure img{width:100%;display:block}

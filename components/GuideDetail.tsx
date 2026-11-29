@@ -7,13 +7,19 @@ import {categoryIcon} from './Icons';
 
 function renderInline(text: string): (string | React.ReactElement)[] {
   const parts: (string | React.ReactElement)[] = [];
-  const regex = /(\*\*[^*]+\*\*|!\[([^\]]*)\]\(([^)]+)\))/g;
+  const regex = /(\*\*[^*]+\*\*|!\[([^\]]*)\]\(([^)]+)\)|\[([^\]]+)\]\(([^)]+)\))/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(text)) !== null) {
     if (m.index > last) parts.push(text.slice(last, m.index));
     if (m[0].startsWith('![')) {
       parts.push(<img key={m.index} src={m[3]} alt={m[2] || ''} loading="lazy" className="md-inline-image" />);
+    } else if (m[4] !== undefined) {
+      const href = m[5] || '';
+      const safe = href.startsWith('/') || href.startsWith('https://') || href.startsWith('http://');
+      parts.push(safe
+        ? <a key={m.index} href={href} className="md-link">{m[4]}</a>
+        : <span key={m.index}>{m[4]}</span>);
     } else {
       parts.push(<strong key={m.index}>{m[0].slice(2, -2)}</strong>);
     }
