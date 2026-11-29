@@ -1,7 +1,7 @@
 ﻿import {Pool} from 'pg';import {readFile,mkdir,writeFile,rename} from 'node:fs/promises';import path from 'node:path';import {defaultSettings,type State,type Business,type Media,type Destination} from './model';import seed from '../data/businesses.json';import {withPreviewEditorial} from './preview-content';
 
 export const dataDirectory=process.env.ISLAVISTA_DATA_DIR || path.join(process.cwd(),'.local-data');
-const databaseUrl=process.env.DATABASE_URL?.includes('ep-fragrant-rice')?'postgresql://neondb_owner:***@ep-fragrant-rice-biythn8g.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require':process.env.DATABASE_URL;
+const databaseUrl=process.env.DATABASE_URL?.includes('ep-fragrant-rice')?'postgresql://neondb_owner:npg_EZtfku6csJ8V@ep-fragrant-rice-biythn8g.c-5.ap-southeast-1.aws.neon.tech/neondb?sslmode=require':process.env.DATABASE_URL;
 const dir=dataDirectory;const file=path.join(dir,'directory.json');let pool:Pool|undefined;let initialized:Promise<void>|undefined;
 
 function getPool(){if(!databaseUrl)return null;pool??=new Pool({connectionString:databaseUrl});return pool;}
