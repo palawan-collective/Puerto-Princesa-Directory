@@ -74,7 +74,7 @@ async function loadFromDb():Promise<{businesses:Business[];media:Media[]}|null>{
   }catch(e){console.error('DB load failed:',e);return null;}
 }
 
-function hydrate(s:State):State{return withPreviewEditorial({...s,settings:{...structuredClone(defaultSettings),...s.settings},audit:s.audit||[],imports:s.imports||[],analytics:s.analytics||[]})}
+function hydrate(s:State):State{return withPreviewEditorial({...s,businesses:s.businesses??(seed as Business[]),media:s.media??[],settings:{...structuredClone(defaultSettings),...s.settings},audit:s.audit||[],imports:s.imports||[],analytics:s.analytics||[]})}
 
 export async function load():Promise<State>{
   const dbData=await loadFromDb();
@@ -99,6 +99,8 @@ export async function load():Promise<State>{
   return state;
 }
 
+// Editorial-only payload for directory_workspace; businesses/media live in their own tables.
+function trimBlob(s:State){const rest={...s};delete (rest as Partial<State>).businesses;delete (rest as Partial<State>).media;return rest;}
 const queue=globalThis as typeof globalThis & {islaWriteQueue?:Promise<void>};
 export async function mutate<T>(fn:(s:State)=>T|Promise<T>):Promise<T>{
   const p=getPool();
@@ -113,7 +115,7 @@ export async function mutate<T>(fn:(s:State)=>T|Promise<T>):Promise<T>{
         s=hydrate(r.rows[0].payload);
       }else{
         s=initial();
-        await c.query('INSERT INTO directory_workspace(id,payload) VALUES(1,$1)',[JSON.stringify(s)]);
+        await c.query('INSERT INTO directory_workspace(id,payload) VALUES(1,$1)',[JSON.stringify(trimBlob(s))]);
       }
       // Override with DB data
       const [bizRes,mediaRes]=await Promise.all([
@@ -125,7 +127,7 @@ export async function mutate<T>(fn:(s:State)=>T|Promise<T>):Promise<T>{
       const beforeBiz=JSON.stringify(s.businesses),beforeMedia=JSON.stringify(s.media);
       result=await fn(s);
       // Write settings/collections/guides/etc back to JSON blob
-      await c.query('UPDATE directory_workspace SET payload=$1 WHERE id=1',[JSON.stringify(s)]);
+      await c.query('UPDATE directory_workspace SET payload=$1 WHERE id=1',[JSON.stringify(trimBlob(s))]);
       await c.query('COMMIT');
       // Sync Neon tables only when they actually changed, and only after the
       // editorial write is committed. A sync failure must never roll it back.
