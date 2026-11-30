@@ -753,3 +753,36 @@ dialog::backdrop {background:#12241bd0}
 .guide-detail-body .md-link:hover{text-decoration-thickness:2px}
 .guide-detail-body .md-figure{margin:16px 0;border-radius:12px;overflow:hidden}
 .guide-detail-body .md-figure img{width:100%;display:block}
+
+/* ============ sleek-interface refresh (appended; non-destructive) ============ */
+:root{
+  color-scheme:light;
+  --radius:14px;
+  --shadow:0 1px 2px #0a1f1814,0 10px 30px -14px #0a1f1833;
+  --line:#e7e1d6;
+  --surface:#fdfbf7;
+  --ease:cubic-bezier(.2,.7,.2,1);
+}
+html{-webkit-text-size-adjust:100%}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{font-size:15px;line-height:1.62;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility}
+body *::selection{background:#cfe3d8;color:#0c2a20}
+h1,h2,h3{text-wrap:balance}
+h1,h2{letter-spacing:-.02em;line-height:1.08}
+h1{font-size:clamp(1.9rem,4.5vw,3rem)}
+h2{font-size:clamp(1.4rem,3vw,2rem)}
+p{text-wrap:pretty;margin-block:0;color:inherit}
+a{transition:color .18s var(--ease),opacity .18s var(--ease)}
+button,.primary,.secondary{border-radius:12px;transition:background-color .18s var(--ease),border-color .18s var(--ease),box-shadow .18s var(--ease),transform .12s var(--ease)}
+button:not(:disabled):hover{box-shadow:0 6px 18px -10px #0a1f1840}
+button:not(:disabled):active{transform:translateY(1px)}
+.primary{box-shadow:0 8px 22px -12px #124f3a66}
+input,select,textarea{border-radius:11px;transition:border-color .18s var(--ease),box-shadow .18s var(--ease)}
+input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:var(--forest);box-shadow:0 0 0 3px #124f3a26;outline:none}
+:focus-visible{outline:2px solid var(--forest);outline-offset:3px;border-radius:8px}
+.icon-button{border-radius:12px;transition:background-color .18s var(--ease)}
+img,video{height:auto}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+  html{scroll-behavior:auto}
+}
